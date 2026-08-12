@@ -1,10 +1,36 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import { signOut } from "./auth/actions";
 
 type Surface = "live" | "connections" | "agents" | "safeguards" | "overlay";
 type Permission = "read" | "draft" | "act";
 type ConnectionPermissions = Record<Permission, boolean>;
+type OAuthConnection = { provider: "google" | "atlassian"; status: string; label: string; accountLabel?: string; lastSyncedAt?: string };
+type PersistedAgentStep = { id: number; role: string; stepName: string; detail: string; status: string; model: string | null; inputJson: Record<string, unknown>; outputJson: Record<string, unknown> | null; error: string | null; startedAt: string | null; completedAt: string | null };
+type PersistedAgentRun = { id: string; objective: string; status: string; model: string; error: string | null; createdAt: string; steps: PersistedAgentStep[] };
+type CodingJobEvent = { id: number; eventType: string; label: string; payloadJson: Record<string, unknown>; createdAt: string };
+type CodingJob = { id: string; objective: string; status: string; runnerId: string | null; codebuddySessionId: string | null; resultSummary: string | null; error: string | null; metadataJson: Record<string, unknown>; createdAt: string; events: CodingJobEvent[] };
+type NotebookAnswer = { answer: string; suggestedPrompt: string; citations: Array<{ id: number; provider: string; label: string; uri: string; snippet: string; isStale: boolean; reason: string }>; conflicts: string[]; confidence: string; model: string };
+
+declare global {
+  interface Window {
+    SpeechRecognition?: new () => SpeechRecognitionLike;
+    webkitSpeechRecognition?: new () => SpeechRecognitionLike;
+  }
+}
+
+type SpeechRecognitionLike = {
+  continuous: boolean;
+  interimResults: boolean;
+  lang: string;
+  start: () => void;
+  stop: () => void;
+  onresult: ((event: { results: ArrayLike<{ 0: { transcript: string }; isFinal: boolean }> }) => void) | null;
+  onerror: ((event: { error: string }) => void) | null;
+  onend: (() => void) | null;
+};
 
 const navigation: Array<{ id: Surface; label: string; mark: string }> = [
   { id: "live", label: "Live", mark: "LV" },
@@ -350,8 +376,44 @@ function LiveSurface({ announce }: { announce: (message: string) => void }) {
 }
 
 function ConnectionsSurface({ announce }: { announce: (message: string) => void }) {
+  const router = useRouter();
   const [permissions, setPermissions] = useState(initialPermissions);
   const [showCustom, setShowCustom] = useState(false);
+  const [oauthConnections, setOauthConnections] = useState<OAuthConnection[]>([]);
+  const [syncing, setSyncing] = useState<string | null>(null);
+  const refreshConnections = () => fetch("/api/connections")
+    .then((response) => response.ok ? response.json() : Promise.reject(new Error("Could not load connections")))
+    .then((data) => setOauthConnections(data.connections ?? []))
+    .catch(() => setOauthConnections([]));
+
+  useEffect(() => { refreshConnections(); }, []);
+
+  const providerFor = (id: string) => id === "google" ? "google" : id === "confluence" || id === "jira" ? "atlassian" : null;
+  const connectionState = (id: string) => {
+    const provider = providerFor(id);
+    return provider ? oauthConnections.find((item) => item.provider === provider) : undefined;
+  };
+  const configure = async (id: string, name: string) => {
+    const provider = providerFor(id);
+    if (!provider) return announce(`${name} uses a coding-tool adapter; installation packaging is still in progress.`);
+    const state = connectionState(id);
+    if (!state || state.status !== "connected") {
+      router.push(`/api/oauth/${provider}/start`);
+      return;
+    }
+    setSyncing(provider);
+    try {
+      const response = await fetch(`/api/connections/${provider}/sync`, { method: "POST" });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error ?? "Sync failed");
+      announce(`${name} synced ${data.imported ?? data.count ?? "new"} evidence records.`);
+      await refreshConnections();
+    } catch (error) {
+      announce(error instanceof Error ? error.message : `${name} could not sync.`);
+    } finally {
+      setSyncing(null);
+    }
+  };
   const togglePermission = (id: string, permission: Permission) => {
     setPermissions((current) => ({ ...current, [id]: { ...current[id], [permission]: !current[id][permission] } }));
   };
@@ -377,18 +439,18 @@ function ConnectionsSurface({ announce }: { announce: (message: string) => void 
           return (
             <article className="connection-row" key={connection.id}>
               <div className="connection-name"><span className={`provider-mark ${connection.tone}`} aria-hidden="true">{connection.initials}</span><div><h2>{connection.name}</h2><p>{connection.use}</p></div></div>
-              <span className={`adapter-status ${connection.status === "Available" ? "is-available" : ""}`}><i />{connection.status}</span>
+              <span className={`adapter-status ${(connectionState(connection.id)?.status ?? connection.status) === "connected" ? "" : "is-available"}`}><i />{connectionState(connection.id)?.status === "connected" ? "Connected" : connection.status}</span>
               <div className="permission-cell"><Toggle active={current.read} label={`${connection.name} read permission`} onChange={() => togglePermission(connection.id, "read")} /><small>Read</small></div>
               <div className="permission-cell"><Toggle active={current.draft} label={`${connection.name} draft permission`} onChange={() => togglePermission(connection.id, "draft")} /><small>Draft</small></div>
               <div className="permission-cell"><Toggle active={current.act} label={`${connection.name} act permission`} onChange={() => togglePermission(connection.id, "act")} /><small>Act</small></div>
-              <button className="row-action" type="button" onClick={() => announce(`${connection.name} configuration opened. OAuth and secret storage are planned CodeBuddy implementation work.`)}>Configure</button>
+              <button className="row-action" type="button" disabled={syncing === providerFor(connection.id)} onClick={() => configure(connection.id, connection.name)}>{connectionState(connection.id)?.status === "connected" ? (syncing === providerFor(connection.id) ? "Syncing…" : "Sync now") : providerFor(connection.id) ? "Connect" : "Adapter"}</button>
             </article>
           );
         })}
       </div>
       <div className="connection-footnote">
         <strong>Integration honesty label</strong>
-        <p>CodeBuddy and Confluence are the two intended vertical-demo integrations. Everything else stays visibly “Available” until its adapter is real.</p>
+        <p>Google Workspace and Atlassian use encrypted OAuth connections. CodeBuddy uses a signed background hook. Other coding tools remain visibly available until their adapters ship.</p>
       </div>
     </section>
   );
@@ -398,15 +460,133 @@ function AgentsSurface({ announce }: { announce: (message: string) => void }) {
   const [activeId, setActiveId] = useState("director");
   const [enabled, setEnabled] = useState<Record<string, boolean>>(() => Object.fromEntries(agentDefinitions.map((agent) => [agent.id, true])));
   const [advanced, setAdvanced] = useState(false);
+  const [objective, setObjective] = useState("Implement the approved shared-workspace roles decision without losing owner control.");
+  const [realRun, setRealRun] = useState<PersistedAgentRun | null>(null);
+  const [running, setRunning] = useState(false);
+  const [runError, setRunError] = useState("");
+  const [codingJob, setCodingJob] = useState<CodingJob | null>(null);
+  const [dispatching, setDispatching] = useState(false);
   const activeAgent = agentDefinitions.find((agent) => agent.id === activeId) ?? agentDefinitions[0];
+
+  const loadRun = () => fetch("/api/agent-runs?limit=1")
+    .then((response) => response.ok ? response.json() : Promise.reject(new Error("Could not load agent runs")))
+    .then((data) => setRealRun(data.current ?? null))
+    .catch(() => setRealRun(null));
+
+  const loadCodingJob = () => fetch("/api/coding-jobs")
+    .then((response) => response.ok ? response.json() : Promise.reject(new Error("Could not load CodeBuddy jobs")))
+    .then((data) => setCodingJob(data.current ?? null))
+    .catch(() => setCodingJob(null));
+
+  useEffect(() => {
+    void loadRun();
+    void loadCodingJob();
+    const timer = window.setInterval(() => { void loadCodingJob(); }, 2500);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  const startAgents = async () => {
+    setRunning(true);
+    setRunError("");
+    try {
+      const response = await fetch("/api/agent-runs", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ objective }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error ?? "Agent run failed");
+      announce(`Agent run ${data.run.id.slice(0, 8)} completed with six persisted LLM calls.`);
+      await loadRun();
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "The agent runtime could not complete.";
+      setRunError(message);
+      announce(message);
+      await loadRun();
+    } finally {
+      setRunning(false);
+    }
+  };
+
+  const dispatchToCodeBuddy = async () => {
+    if (!realRun) return;
+    setDispatching(true);
+    setRunError("");
+    try {
+      const response = await fetch("/api/coding-jobs", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ orchestrationRunId: realRun.id }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error ?? "CodeBuddy dispatch failed");
+      announce(`CodeBuddy job ${data.job.id.slice(0, 8)} approved. The local runner can now claim it.`);
+      await loadCodingJob();
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "The CodeBuddy job could not be queued.";
+      setRunError(message);
+      announce(message);
+    } finally {
+      setDispatching(false);
+    }
+  };
 
   return (
     <section className="surface agents-surface" aria-labelledby="agents-title">
       <PageHeader
         title="A team with boundaries, not personalities."
         description="Each agent owns a distinct responsibility, receives a visible handoff, and can only use the tools and autonomy you grant."
-        action={<button className="button button-acid" type="button" onClick={() => announce("New agent template added to the scaffold.")}>New agent</button>}
+        action={<button className="button button-acid" type="button" disabled={running} onClick={startAgents}>{running ? "Agents working…" : "Spawn real agents"}</button>}
       />
+      <section className="runtime-console" aria-labelledby="runtime-title">
+        <div className="runtime-command">
+          <div><span>LLM RUNTIME</span><h2 id="runtime-title">A persisted run, not an animation.</h2><p>Planner → evidence and conflict agents in parallel → CodeBuddy handoff → verifier → safeguard proposal.</p></div>
+          <label><span>Objective</span><textarea value={objective} onChange={(event) => setObjective(event.target.value)} maxLength={8000} rows={3} /></label>
+          <button className="button button-ink" type="button" disabled={running || !objective.trim()} onClick={startAgents}>{running ? "Running six calls…" : "Run agent team"}</button>
+        </div>
+        {runError ? <p className="runtime-error" role="alert">{runError}</p> : null}
+        {realRun ? (
+          <div className="runtime-ledger">
+            <div className="runtime-run-head"><span>RUN {realRun.id.slice(0, 8)}</span><strong>{realRun.status}</strong><small>{realRun.model}</small></div>
+            <ol>
+              {realRun.steps.map((step, index) => (
+                <li key={step.id} className={`runtime-step is-${step.status}`}>
+                  <span>{String(index + 1).padStart(2, "0")}</span>
+                  <div><strong>{step.stepName}</strong><p>{step.detail}</p><small>{step.model ?? realRun.model} · {step.status}</small></div>
+                  <details><summary>Inspect handoff</summary><pre>{JSON.stringify(step.outputJson ?? { error: step.error, input: step.inputJson }, null, 2)}</pre></details>
+                </li>
+              ))}
+            </ol>
+          </div>
+        ) : <div className="runtime-empty">No LLM-backed run yet. Configure the private LLM environment variables, then spawn the team.</div>}
+      </section>
+      <section className="codebuddy-execution" aria-labelledby="codebuddy-execution-title">
+        <div className="execution-gate">
+          <div>
+            <span>HUMAN EXECUTION GATE</span>
+            <h2 id="codebuddy-execution-title">Send the verified handoff to your local CodeBuddy.</h2>
+            <p>The Vercel control plane queues only what you approve. Your local runner applies promoted safeguards, executes inside the selected repository, and streams tool evidence back here.</p>
+          </div>
+          <button className="go-button execution-button" type="button" disabled={!realRun || realRun.status !== "completed" || dispatching || ["queued", "claimed", "running"].includes(codingJob?.status ?? "")} onClick={dispatchToCodeBuddy}>
+            <span>{dispatching ? "…" : "GO"}</span>{dispatching ? "Queuing CodeBuddy…" : "Approve & run in CodeBuddy"}
+          </button>
+        </div>
+        {codingJob ? (
+          <div className="execution-ledger" aria-live="polite">
+            <div className="execution-head">
+              <div><span>JOB {codingJob.id.slice(0, 8)}</span><strong>{codingJob.status}</strong></div>
+              <small>{codingJob.runnerId ? `Runner ${codingJob.runnerId}` : "Waiting for a local runner"}{codingJob.codebuddySessionId ? ` · Session ${codingJob.codebuddySessionId.slice(0, 8)}` : ""}</small>
+            </div>
+            {codingJob.error ? <p className="runtime-error" role="alert">{codingJob.error}</p> : null}
+            <ol className="execution-events">
+              {codingJob.events.slice(-18).map((event) => (
+                <li key={event.id}><time>{new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit", second: "2-digit" }).format(new Date(event.createdAt))}</time><span>{event.eventType}</span><strong>{event.label}</strong></li>
+              ))}
+            </ol>
+            {codingJob.resultSummary ? <details className="execution-result"><summary>Inspect CodeBuddy result</summary><p>{codingJob.resultSummary}</p><pre>{JSON.stringify(codingJob.metadataJson, null, 2)}</pre></details> : null}
+          </div>
+        ) : <div className="runtime-empty execution-empty">No approved CodeBuddy execution yet. Complete an agent run, inspect its handoff, then approve it above.</div>}
+      </section>
       <div className="agent-workbench">
         <section className="agent-roster" aria-label="Configured agents">
           <div className="workbench-heading"><h2>Configured team</h2><span>{agentDefinitions.length} enabled</span></div>
@@ -534,36 +714,99 @@ function SafeguardsSurface({ announce }: { announce: (message: string) => void }
 }
 
 function OverlaySurface({ announce }: { announce: (message: string) => void }) {
-  const [mic, setMic] = useState(true);
-  const [computerAudio, setComputerAudio] = useState(true);
-  const [coding, setCoding] = useState(true);
+  const [question, setQuestion] = useState("Why isn’t workspace sharing simple?");
+  const [answer, setAnswer] = useState<NotebookAnswer | null>(null);
+  const [asking, setAsking] = useState(false);
+  const [listening, setListening] = useState(false);
+  const [error, setError] = useState("");
+  const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
+
+  useEffect(() => () => recognitionRef.current?.stop(), []);
+
+  const askNotebook = async () => {
+    setAsking(true);
+    setError("");
+    try {
+      const response = await fetch("/api/assistant/ask", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ question }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error ?? "BuildTwin could not answer from the notebook.");
+      setAnswer(data);
+      announce(`Grounded answer ready with ${data.citations.length} verified citation${data.citations.length === 1 ? "" : "s"}.`);
+    } catch (caught) {
+      const message = caught instanceof Error ? caught.message : "BuildTwin could not answer from the notebook.";
+      setError(message);
+      announce(message);
+    } finally {
+      setAsking(false);
+    }
+  };
+
+  const toggleMicrophone = () => {
+    if (listening) {
+      recognitionRef.current?.stop();
+      return;
+    }
+    const Constructor = window.SpeechRecognition ?? window.webkitSpeechRecognition;
+    if (!Constructor) {
+      const message = "Live speech recognition is not available in this browser. Type the question instead.";
+      setError(message);
+      announce(message);
+      return;
+    }
+    const recognition = new Constructor();
+    recognition.continuous = false;
+    recognition.interimResults = true;
+    recognition.lang = "en-SG";
+    recognition.onresult = (event) => {
+      let transcript = "";
+      for (let index = 0; index < event.results.length; index += 1) transcript += event.results[index][0]?.transcript ?? "";
+      if (transcript.trim()) setQuestion(transcript.trim());
+    };
+    recognition.onerror = (event) => {
+      setError(`Microphone capture stopped: ${event.error}. You can type the question instead.`);
+      setListening(false);
+    };
+    recognition.onend = () => setListening(false);
+    recognitionRef.current = recognition;
+    setError("");
+    setListening(true);
+    recognition.start();
+  };
+
   return (
     <section className="surface overlay-surface" aria-labelledby="overlay-title">
       <PageHeader
         title="A grounded answer, without leaving the conversation."
         description="The overlay listens only when you say so, retrieves from approved sources, and keeps citations and decisions within reach."
-        action={<button className="button button-acid" type="button" onClick={() => announce("Overlay preview launched. The desktop always-on-top window remains a CodeBuddy implementation task.")}>Launch preview</button>}
+        action={<button className="button button-acid" type="button" disabled={asking || !question.trim()} onClick={askNotebook}>{asking ? "Searching memory…" : "Ask BuildTwin"}</button>}
       />
       <div className="overlay-layout">
         <section className="meeting-stage" aria-label="Overlay meeting preview">
           <div className="meeting-chrome"><span>Orbit Notes · Product planning</span><span>3 participants</span></div>
           <div className="meeting-people"><div><span>MA</span><strong>Maya</strong></div><div><span>EL</span><strong>Eli</strong></div><div><span>YS</span><strong>You</strong></div></div>
           <div className="overlay-window">
-            <div className="overlay-live"><AudioWave /><span>BuildTwin heard a decision</span><time>09:42</time></div>
-            <h2>“Why isn’t workspace sharing simple?”</h2>
-            <p>Because the product currently has one owner and no membership roles. Adding sharing changes who may read, edit, and invite.</p>
-            <div className="overlay-citations"><button type="button">AI session · May 12</button><button type="button">schema.prisma · 28</button><button type="button" className="stale">Confluence · stale</button></div>
-            <div className="overlay-decision"><span>DECISION MISSING</span><strong>Who can edit a shared workspace?</strong><button type="button">Open checkpoint</button></div>
+            <div className="overlay-live"><AudioWave quiet={!listening && !asking} /><span>{listening ? "Listening to your microphone" : asking ? "Retrieving the product notebook" : answer ? `Grounded by ${answer.model}` : "Ready for a product question"}</span><time>{new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" }).format(new Date())}</time></div>
+            <label className="overlay-question"><span>Ask about what you built</span><textarea value={question} onChange={(event) => setQuestion(event.target.value)} rows={3} maxLength={4000} /></label>
+            {error ? <p className="overlay-error" role="alert">{error}</p> : null}
+            {answer ? <>
+              <p className="overlay-grounded-answer">{answer.answer}</p>
+              <div className="overlay-citations">{answer.citations.map((citation) => <a key={citation.id} href={citation.uri} target="_blank" rel="noreferrer" className={citation.isStale ? "stale" : ""}>{citation.label}</a>)}</div>
+              {answer.conflicts.length ? <div className="overlay-conflicts"><span>CONFLICTS FOUND</span>{answer.conflicts.map((conflict) => <p key={conflict}>{conflict}</p>)}</div> : null}
+              {answer.suggestedPrompt ? <div className="overlay-decision"><span>GROUNDED NEXT PROMPT</span><strong>{answer.suggestedPrompt}</strong><button type="button" onClick={() => navigator.clipboard.writeText(answer.suggestedPrompt).then(() => announce("Grounded prompt copied."))}>Copy prompt</button></div> : null}
+            </> : <p className="overlay-grounded-answer is-empty">Speak or type a question. BuildTwin will answer from connected platform evidence, coding sessions, approved decisions, completed jobs, and promoted safeguards.</p>}
           </div>
         </section>
         <aside className="overlay-controls">
           <h2>Capture & retrieval</h2>
-          <div className="control-row"><div><strong>Microphone</strong><small>Your voice and nearby speakers</small></div><Toggle active={mic} label="Microphone capture" onChange={() => setMic((value) => !value)} /></div>
-          <div className="control-row"><div><strong>Computer audio</strong><small>Shared browser tab in this scaffold</small></div><Toggle active={computerAudio} label="Computer audio capture" onChange={() => setComputerAudio((value) => !value)} /></div>
-          <div className="control-row"><div><strong>Coding sessions</strong><small>Retrieve prior AI decisions</small></div><Toggle active={coding} label="Coding session retrieval" onChange={() => setCoding((value) => !value)} /></div>
-          <fieldset className="source-fieldset"><legend>Answer from</legend><label><input name="overlay-source" value="codebuddy" type="checkbox" defaultChecked /><span>CodeBuddy</span></label><label><input name="overlay-source" value="confluence" type="checkbox" defaultChecked /><span>Confluence</span></label><label><input name="overlay-source" value="google" type="checkbox" /><span>Google Workspace</span></label></fieldset>
-          <div className="hotkey-row"><span>GLOBAL HOTKEY</span><kbd>⌘</kbd><kbd>⇧</kbd><kbd>B</kbd></div>
-          <div className="privacy-note"><strong>Capture is always visible.</strong><p>A persistent indicator, explicit consent, and a one-click stop are required before the real audio implementation ships.</p></div>
+          <button className={`microphone-action ${listening ? "is-live" : ""}`} type="button" onClick={toggleMicrophone}><AudioWave quiet={!listening} /><span><strong>{listening ? "Stop listening" : "Speak a question"}</strong><small>{listening ? "Microphone capture is visible and active" : "Uses browser speech recognition with permission"}</small></span></button>
+          <div className="control-row"><div><strong>Computer audio</strong><small>Requires a desktop companion; not active in this web demo</small></div><span className="control-unavailable">OFF</span></div>
+          <div className="control-row"><div><strong>Product notebook</strong><small>CodeBuddy, Google, Jira and Confluence evidence</small></div><span className="control-connected">LIVE</span></div>
+          <button className="button button-ink overlay-ask" type="button" disabled={asking || !question.trim()} onClick={askNotebook}>{asking ? "Searching connected memory…" : "Answer with citations"}</button>
+          <div className="privacy-note"><strong>Capture is explicit.</strong><p>BuildTwin starts the microphone only after you press the button. Computer audio is truthfully disabled until the desktop companion ships.</p></div>
         </aside>
       </div>
     </section>
@@ -588,7 +831,7 @@ function CompanionOverlay({ open, setOpen, listening, setListening }: { open: bo
   );
 }
 
-export default function BuildTwinConsole() {
+export default function BuildTwinConsole({ userEmail }: { userEmail: string }) {
   const [surface, setSurface] = useState<Surface>("live");
   const [overlayOpen, setOverlayOpen] = useState(false);
   const [listening, setListening] = useState(true);
@@ -621,6 +864,14 @@ export default function BuildTwinConsole() {
     window.requestAnimationFrame(() => document.querySelector<HTMLElement>("#main-content")?.focus());
   };
 
+  const initials = userEmail
+    .split("@")[0]
+    .split(/[._-]/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0]?.toUpperCase())
+    .join("") || "BT";
+
   return (
     <div className="console-shell">
       <a className="skip-link" href="#main-content">Skip to main content</a>
@@ -639,7 +890,15 @@ export default function BuildTwinConsole() {
       <div className="console-main">
         <header className="console-topbar">
           <div><span className="project-signal"><i /> ORBIT NOTES</span><strong>Product room</strong></div>
-          <div className="topbar-actions"><span className="privacy-state"><i /> Capture visible</span><button type="button" aria-label="Open overlay" onClick={() => setOverlayOpen(true)}>Open overlay <kbd>⌘&nbsp;⇧&nbsp;B</kbd></button><span className="user-avatar" aria-label="Signed in as YS">YS</span></div>
+          <div className="topbar-actions">
+            <span className="privacy-state"><i /> Capture visible</span>
+            <button type="button" aria-label="Open overlay" onClick={() => setOverlayOpen(true)}>Open overlay <kbd>⌘&nbsp;⇧&nbsp;B</kbd></button>
+            <form action={signOut} className="account-menu">
+              <span className="user-avatar" aria-hidden="true">{initials}</span>
+              <span className="account-copy"><strong>{userEmail}</strong><small>Authenticated room</small></span>
+              <button type="submit">Sign out</button>
+            </form>
+          </div>
         </header>
         <main id="main-content" tabIndex={-1}>
           {surface === "live" ? <LiveSurface announce={announce} /> : null}

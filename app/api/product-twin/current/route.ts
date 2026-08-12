@@ -1,32 +1,32 @@
-// Assembles the "product twin" — the single traceability view the founding
-// pitch called the demo's "visual reveal": one decision, followed all the way
-// through to evidence, verification, and the safeguard it's now constrained
-// by. Every field here is read from real tables (no fixture data) — see
-// See README.md for the full architecture.
 import { and, desc, eq } from "drizzle-orm";
 import { getDb } from "../../../../db";
 import { agentRuns, decisions, evidenceSources, policies } from "../../../../db/schema";
+import { apiError, requireApiUser } from "../../../../lib/auth";
 
 export async function GET() {
+  const auth = await requireApiUser();
+  if (!auth.user) return auth.response;
   try {
-    const db = await getDb();
-
-    const [decision] = await db.select().from(decisions).orderBy(desc(decisions.id)).limit(1);
-    const evidence = await db.select().from(evidenceSources);
-    const [policy] = await db.select().from(policies).orderBy(desc(policies.id)).limit(1);
+    const db = getDb();
+    const decisionPromise = db.select().from(decisions)
+      .where(eq(decisions.userId, auth.user.id)).orderBy(desc(decisions.createdAt)).limit(1);
+    const evidencePromise = db.select().from(evidenceSources)
+      .where(eq(evidenceSources.userId, auth.user.id)).orderBy(desc(evidenceSources.createdAt)).limit(100);
+    const policyPromise = db.select().from(policies)
+      .where(eq(policies.userId, auth.user.id)).orderBy(desc(policies.createdAt)).limit(1);
+    const [[decision], evidence, [policy]] = await Promise.all([decisionPromise, evidencePromise, policyPromise]);
 
     let verification = null;
     if (decision) {
-      const [runRow] = await db
-        .select()
-        .from(agentRuns)
-        .where(and(eq(agentRuns.decisionId, decision.id), eq(agentRuns.stepName, "Verification agent")));
-      verification = runRow ?? null;
+      [verification] = await db.select().from(agentRuns).where(and(
+        eq(agentRuns.userId, auth.user.id),
+        eq(agentRuns.decisionId, decision.id),
+        eq(agentRuns.stepName, "Verification agent"),
+      )).limit(1);
     }
 
-    return Response.json({ decision: decision ?? null, evidence, verification, policy: policy ?? null });
+    return Response.json({ decision: decision ?? null, evidence, verification: verification ?? null, policy: policy ?? null });
   } catch (error) {
-    const message = error instanceof Error ? error.message : "Unexpected error";
-    return Response.json({ error: message }, { status: 500 });
+    return apiError(error);
   }
 }

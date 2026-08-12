@@ -1,28 +1,18 @@
-import { desc } from "drizzle-orm";
+import { and, desc, eq } from "drizzle-orm";
 import { getDb } from "../../../../db";
 import { decisions } from "../../../../db/schema";
+import { apiError, requireApiUser } from "../../../../lib/auth";
 
 export async function GET() {
+  const auth = await requireApiUser();
+  if (!auth.user) return auth.response;
   try {
-    const db = await getDb();
-    const [decision] = await db
-      .select()
-      .from(decisions)
-      .orderBy(desc(decisions.id))
+    const [decision] = await getDb().select().from(decisions)
+      .where(and(eq(decisions.userId, auth.user.id)))
+      .orderBy(desc(decisions.createdAt))
       .limit(1);
-
-    if (!decision) {
-      return Response.json({ decision: null });
-    }
-
-    return Response.json({
-      decision: {
-        ...decision,
-        options: JSON.parse(decision.optionsJson) as string[],
-      },
-    });
+    return Response.json({ decision: decision ?? null });
   } catch (error) {
-    const message = error instanceof Error ? error.message : "Unexpected error";
-    return Response.json({ error: message }, { status: 500 });
+    return apiError(error);
   }
 }

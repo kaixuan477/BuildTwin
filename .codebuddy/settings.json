@@ -6,7 +6,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "curl -s -X POST -H \"Content-Type: application/json\" --data-binary @- --max-time 3 http://localhost:3000/api/codebuddy-events || true"
+            "command": "curl -s -X POST -H \"Content-Type: application/json\" -H \"Authorization: Bearer $BUILDTWIN_INGEST_TOKEN\" --data-binary @- --max-time 3 \"$BUILDTWIN_API_URL/api/codebuddy-events\" || true"
           }
         ]
       }
@@ -17,7 +17,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "curl -s -X POST -H \"Content-Type: application/json\" --data-binary @- --max-time 3 http://localhost:3000/api/codebuddy-events || true"
+            "command": "curl -s -X POST -H \"Content-Type: application/json\" -H \"Authorization: Bearer $BUILDTWIN_INGEST_TOKEN\" --data-binary @- --max-time 3 \"$BUILDTWIN_API_URL/api/codebuddy-events\" || true"
           }
         ]
       }
@@ -28,7 +28,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "curl -s -X POST -H \"Content-Type: application/json\" --data-binary @- --max-time 3 http://localhost:3000/api/codebuddy-events || true"
+            "command": "curl -s -X POST -H \"Content-Type: application/json\" -H \"Authorization: Bearer $BUILDTWIN_INGEST_TOKEN\" --data-binary @- --max-time 3 \"$BUILDTWIN_API_URL/api/codebuddy-events\" || true"
           }
         ]
       }
