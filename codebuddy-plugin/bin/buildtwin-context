@@ -1,0 +1,2 @@
+#!/bin/sh
+printf '%s' '{"hook_event_name":"BuildTwinCommand"}' | node "${CODEBUDDY_PLUGIN_ROOT}/scripts/buildtwin-hook.mjs" --context

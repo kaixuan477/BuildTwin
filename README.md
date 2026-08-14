@@ -1,77 +1,139 @@
 # BuildTwin
 
-**Vibe code without losing ownership of your product.**
+**Your AI builds. BuildTwin remembers why.**
 
-BuildTwin is an explainable agent operating system for people who build software
-with AI coding assistants. It follows a product from conversation to
-implementation: it listens for product intent, retrieves grounded evidence from
-coding sessions and enterprise systems, exposes missing or conflicting
-decisions, delegates approved work to specialized agents, verifies the result,
-and turns proven corrections into reusable, versioned safeguards.
+BuildTwin is the cross-context product memory and governed-improvement layer
+around AI coding tools. It follows decisions across meetings, documents, and
+coding sessions; explains what was built with evidence; detects contradictions;
+and turns approved corrections into safeguards that guide later work.
 
-See [PRODUCT.md](PRODUCT.md) for the full product spec, positioning, and
-business model.
+Coding stays in CodeBuddy, Codex, Claude Code, or the builder's preferred tool.
+The website is an optional control plane for connections, audit history,
+approvals, and explaining the agent lifecycle—not a second IDE.
 
-## Surfaces
+## Implemented vertical slice
 
-- **Live** — the command center. Evidence lines up, a human resolves the
-  decision, an agent run is cued, and a verification safeguard is applied —
-  all backed by real persisted data.
-- **Connections** — permission-scoped integrations (Read / Draft / Act) for
-  the systems BuildTwin can read evidence from and act on.
-- **Agent Team** — responsibilities, triggers, tools, and approval boundaries
-  for each configured agent.
-- **Safeguards** — the controlled learning lifecycle: a correction becomes a
-  candidate rule, is shadow-evaluated against real test cases, and is
-  promoted only by a human.
-- **Overlay** — a live-meeting assistant that surfaces grounded answers and
-  citations during a conversation.
+- Vercel-native Next.js control plane
+- Supabase email/password authentication, Postgres, and account-scoped RLS
+- Google Drive/Docs and optional Atlassian OAuth retrieval
+- CodeBuddy coding-session memory through an installable plugin
+- persisted planning, evidence, conflict, handoff, verification, and learning
+  agent traces
+- human approval before any handoff becomes available to CodeBuddy
+- bounded CodeBuddy edit, command, Git, result, and audit evidence
+- evidence-grounded notebook Q&A and browser microphone input
+- human promotion of safeguard candidates, injected into later CodeBuddy work
 
-## Tech stack
+The honest agent lifecycle is:
 
-- [vinext](https://github.com/cloudflare/vinext) (Next.js App Router shape on
-  Cloudflare Workers) + React 19 + TypeScript
-- Cloudflare Workers + D1 (SQLite) via [Drizzle ORM](https://orm.drizzle.team/)
-- Vite + `@cloudflare/vite-plugin` + Wrangler
-- Tailwind CSS v4
-
-## Getting started
-
-Requires Node.js `>=22.13.0`.
-
-```bash
-npm install
-npm run dev
+```text
+planner → evidence + conflict → grounded handoff → human approval
+        → CodeBuddy plugin → captured result → verifier → safeguard candidate
 ```
 
-Seed the local D1 database with example evidence, decisions, and a safeguard
-candidate:
+Meeting system-audio capture, arbitrary enterprise adapters, and Codex/Claude
+Code plugins remain explicit product work.
+
+## Local setup
+
+Requirements: Node.js 22+, npm, and a Supabase project.
+
+For the full copy-paste sequence covering Supabase SQL, Vercel, Google OAuth,
+CodeBuddy IDE/CLI pairing, and demo rehearsal, use
+[`DEMO_SETUP.md`](DEMO_SETUP.md).
+
+1. Copy `.env.example` to `.env.local` and fill it locally. Never commit or
+   paste its secrets into chat.
+2. In a fresh Supabase project, paste and run [`supabase/setup.sql`](supabase/setup.sql)
+   once. It contains every migration in order.
+3. Install and run:
+
+   ```bash
+   npm ci
+   npm run dev
+   ```
+
+4. Create an account at `http://localhost:3000/login`. If email confirmation is
+   enabled, allow `http://localhost:3000/auth/callback` in Supabase Auth.
+
+The first authenticated visit creates an isolated synthetic demo workspace for
+that user. No production customer data is fabricated.
+
+## Supabase notes
+
+Use the transaction-pooler connection string on Vercel, keep `sslmode=require`,
+and never expose `DATABASE_URL` through a `NEXT_PUBLIC_` variable. The migrations
+link records to `auth.users`, add account indexes, enable RLS, install owner-only
+policies, and remove anonymous table access. Server queries also scope by the
+verified user ID as defense in depth.
+
+## Deploy to Vercel
+
+1. Import `kaixuan477/BuildTwin` and use the repository root.
+2. Add all relevant variables from `.env.example` to Preview and Production.
+3. Deploy. Vercel detects Next.js; `vercel.json` pins `npm ci` and
+   `npm run build`.
+4. In Supabase Auth → URL Configuration, set the production Site URL and add
+   `https://YOUR_DOMAIN/auth/callback`.
+5. Create the demo account and set its Supabase Auth UUID as
+   `BUILDTWIN_INGEST_USER_ID` in Vercel.
+
+The build succeeds without runtime secrets, but authentication, agents, OAuth,
+and CodeBuddy ingestion require their respective variables.
+
+## CodeBuddy plugin
+
+[`codebuddy-plugin/`](codebuddy-plugin/) is the everyday integration. Session
+and prompt hooks automatically inject relevant product memory, promoted
+safeguards, and approved handoffs. Edit, command, failure, and Stop hooks return
+bounded evidence. The plugin fails open, so CodeBuddy continues if BuildTwin is
+offline.
+
+For local development:
 
 ```bash
-curl -X POST http://localhost:3000/api/dev/seed
+codebuddy --plugin-dir ./codebuddy-plugin
 ```
 
-Then open `http://localhost:3000`.
+The plugin works in both CodeBuddy CLI and CodeBuddy IDE. Pair it once in
+`~/.codebuddy/buildtwin.json` with the Vercel deployment URL and the same token
+as `BUILDTWIN_INGEST_TOKEN`. The IDE can install this repository as a local
+marketplace from CodeBuddy Settings → Plugins. Approve a handoff in BuildTwin,
+then use CodeBuddy normally. The next session or prompt pulls it automatically;
+`/buildtwin:sync` is the manual fallback. See
+[`codebuddy-plugin/README.md`](codebuddy-plugin/README.md) for the exact file.
+
+For distribution, the repository includes a CodeBuddy marketplace at
+`.codebuddy-plugin/marketplace.json`.
 
 ## Scripts
 
-- `npm run dev` — start the local dev server
-- `npm run build` — production build
-- `npm start` — run the production build locally
-- `npm test` — build, then run the test suite (`node --test`)
+- `npm run dev` — local Next.js development
+- `npm run build` — Vercel-compatible production build
+- `npm start` — run the production build
 - `npm run lint` — ESLint
-- `npm run db:generate` — generate a Drizzle migration after a schema change
+- `npm run typecheck` — TypeScript verification
+- `npm test` — configuration and authorization tests
+- `npm run db:generate` — generate Drizzle Postgres migrations
 
-## Data model
+## Architecture
 
-Six tables back the real loop end to end: `evidence_sources`, `decisions`,
-`agent_runs`, `policies`, `audit_events`, and `codebuddy_events` (see
-[db/schema.ts](db/schema.ts)). CodeBuddy session activity is ingested via
-project hooks configured in [.codebuddy/settings.json](.codebuddy/settings.json).
-
-## Design system
-
-See [design-system/buildtwin/MASTER.md](design-system/buildtwin/MASTER.md) for
-the color, typography, and layout language, and [screenshots/](screenshots/)
-for the current visual state of the Live surface on desktop and mobile.
-
+```text
+Meeting client / Google Workspace / coding-tool hooks
+        │ OAuth + signed ingestion
+        ▼
+Vercel Next.js control plane
+        ├── Supabase Auth session
+        ├── persisted agent lifecycle
+        └── Drizzle → Supabase transaction pooler
+                         │
+                         ▼
+                 Supabase Postgres
+                 memory + approved handoffs + audit
+                         ▲
+                         │ automatic context + bounded hook evidence
+                   CodeBuddy plugin
+                         │ normal CodeBuddy session
+                         ▼
+                  Selected local repository
+```

@@ -1,16 +1,5 @@
 import type { Metadata, Viewport } from "next";
-import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
-
-const geistSans = Geist({
-  variable: "--font-sans",
-  subsets: ["latin"],
-});
-
-const geistMono = Geist_Mono({
-  variable: "--font-mono",
-  subsets: ["latin"],
-});
 
 export const metadata: Metadata = {
   title: "BuildTwin — From conversation to verified build",
@@ -38,7 +27,7 @@ FINISH: unreviewed and undocumented is unfinished; this build ends with the fini
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
     <html lang="en">
-      <body className={`${geistSans.variable} ${geistMono.variable}`}>
+      <body>
         <div className="design-contract" aria-hidden="true" dangerouslySetInnerHTML={{ __html: designContract }} />
         {children}
       </body>

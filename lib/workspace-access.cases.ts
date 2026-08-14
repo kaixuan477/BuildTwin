@@ -1,7 +1,3 @@
-// Shared test cases, imported by both the standalone test file (tests/
-// workspace-access.test.mjs, run via `node --test`) and the verification API
-// route (app/api/agent-runs/current/verify/route.ts), so both check exactly
-// the same scenarios instead of drifting apart.
 import type { WorkspaceMembership } from "./workspace-access";
 
 export type WorkspaceAccessCase = {
@@ -12,7 +8,7 @@ export type WorkspaceAccessCase = {
 
 export const workspaceAccessCases: WorkspaceAccessCase[] = [
   {
-    name: "cross-tenant read is rejected",
+    name: "cross-tenant read",
     membership: {
       requestedWorkspaceId: "ws-1",
       membershipWorkspaceId: "ws-2",
@@ -23,7 +19,7 @@ export const workspaceAccessCases: WorkspaceAccessCase[] = [
     expected: false,
   },
   {
-    name: "disabled membership is rejected",
+    name: "disabled membership",
     membership: {
       requestedWorkspaceId: "ws-1",
       membershipWorkspaceId: "ws-1",
@@ -34,7 +30,7 @@ export const workspaceAccessCases: WorkspaceAccessCase[] = [
     expected: false,
   },
   {
-    name: "valid same-tenant read is allowed",
+    name: "valid same-tenant read",
     membership: {
       requestedWorkspaceId: "ws-1",
       membershipWorkspaceId: "ws-1",
@@ -45,7 +41,7 @@ export const workspaceAccessCases: WorkspaceAccessCase[] = [
     expected: true,
   },
   {
-    name: "owner-only mutation is allowed",
+    name: "owner mutation",
     membership: {
       requestedWorkspaceId: "ws-1",
       membershipWorkspaceId: "ws-1",
