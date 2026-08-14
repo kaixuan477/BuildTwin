@@ -17,8 +17,12 @@ export async function GET() {
     return Response.json({
       connections: oauthProviders.map((provider) => {
         const row = byProvider.get(provider);
+        const configured = provider === "google"
+          ? Boolean(process.env.GOOGLE_OAUTH_CLIENT_ID && process.env.GOOGLE_OAUTH_CLIENT_SECRET)
+          : Boolean(process.env.ATLASSIAN_OAUTH_CLIENT_ID && process.env.ATLASSIAN_OAUTH_CLIENT_SECRET);
         return {
           provider,
+          configured,
           status: row ? "connected" : "disconnected",
           label: providerLabels[provider],
           ...(row?.accountLabel ? { accountLabel: row.accountLabel } : {}),
