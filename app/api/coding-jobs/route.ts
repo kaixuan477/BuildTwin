@@ -22,8 +22,8 @@ export async function POST(request: Request) {
       eq(orchestrationRuns.userId, auth.user.id),
     )).limit(1);
     if (!run) return Response.json({ error: "That agent run does not belong to this account." }, { status: 404 });
-    if (run.status !== "completed") {
-      return Response.json({ error: "Only a completed, inspectable agent run can be dispatched." }, { status: 409 });
+    if (run.status !== "awaiting_approval") {
+      return Response.json({ error: "Only a completed planning handoff awaiting human approval can be sent to CodeBuddy." }, { status: 409 });
     }
 
     const [handoffStep, promotedPolicies] = await Promise.all([
@@ -38,7 +38,7 @@ export async function POST(request: Request) {
       )).orderBy(desc(policies.createdAt)).limit(20),
     ]);
     if (!handoffStep?.outputJson) {
-      return Response.json({ error: "This run has no verified CodeBuddy handoff." }, { status: 409 });
+      return Response.json({ error: "This run has no grounded CodeBuddy handoff." }, { status: 409 });
     }
 
     const [activeJob] = await db.select().from(codingJobs).where(and(
@@ -82,6 +82,13 @@ export async function POST(request: Request) {
         target: `coding-job:${created.id}`,
         detail: `Approved CodeBuddy execution with ${policySnapshot.length} promoted safeguard(s)`,
       });
+      await tx.update(orchestrationRuns).set({
+        status: "awaiting_codebuddy",
+        updatedAt: now,
+      }).where(and(
+        eq(orchestrationRuns.id, run.id),
+        eq(orchestrationRuns.userId, auth.user.id),
+      ));
       return [created];
     });
     return Response.json({ job }, { status: 201 });

@@ -50,11 +50,12 @@ const connections = [
 ];
 
 const agentDefinitions = [
-  { id: "director", name: "Cue director", mark: "01", responsibility: "Break a live request into grounded, ordered work.", trigger: "Decision approved", tools: ["Project memory", "Agent router"], boundary: "Draft a plan" },
-  { id: "evidence", name: "Evidence scout", mark: "02", responsibility: "Retrieve claims from connected sources and preserve citations.", trigger: "Question detected", tools: ["CodeBuddy", "Confluence"], boundary: "Read only" },
-  { id: "builder", name: "Build agent", mark: "03", responsibility: "Implement the smallest approved change in CodeBuddy.", trigger: "Plan confirmed", tools: ["CodeBuddy workspace"], boundary: "Approved scope" },
-  { id: "verifier", name: "Verification agent", mark: "04", responsibility: "Run executable acceptance, security, and evidence checks.", trigger: "Build completed", tools: ["Test runner", "Diff reader"], boundary: "Block or pass" },
-  { id: "learner", name: "Safeguard curator", mark: "05", responsibility: "Turn verified corrections into replay-tested policy candidates.", trigger: "Failure or correction", tools: ["Replay suite", "Policy store"], boundary: "Propose only" },
+  { id: "director", name: "Cue director", mark: "01", responsibility: "Break a live request into a bounded, dependency-aware plan.", trigger: "Objective received", tools: ["Project memory", "Agent router"], boundary: "Plan only" },
+  { id: "evidence", name: "Evidence scout", mark: "02", responsibility: "Retrieve claims from connected sources and preserve citations.", trigger: "Plan ready", tools: ["Product memory", "Google Drive"], boundary: "Read only" },
+  { id: "conflict", name: "Conflict analyst", mark: "03", responsibility: "Find disagreement, ambiguity, stale sources, and approval risks.", trigger: "Plan ready", tools: ["Evidence ledger", "Decision store"], boundary: "Analyze only" },
+  { id: "handoff", name: "Handoff agent", mark: "04", responsibility: "Turn grounded findings into an honest, testable CodeBuddy request.", trigger: "Evidence returned", tools: ["Handoff schema"], boundary: "Draft only" },
+  { id: "verifier", name: "Result verifier", mark: "05", responsibility: "Compare captured CodeBuddy changes and checks with the approved handoff.", trigger: "CodeBuddy stops", tools: ["Hook ledger", "Git evidence"], boundary: "Verify, never act" },
+  { id: "learner", name: "Safeguard curator", mark: "06", responsibility: "Turn a verified correction into a narrow reusable policy candidate.", trigger: "Result verified", tools: ["Verification record", "Policy store"], boundary: "Propose only" },
 ];
 
 const runTasks = [
@@ -479,9 +480,8 @@ function AgentsSurface({ announce }: { announce: (message: string) => void }) {
     .catch(() => setCodingJob(null));
 
   useEffect(() => {
-    void loadRun();
-    void loadCodingJob();
-    const timer = window.setInterval(() => { void loadCodingJob(); }, 2500);
+    void Promise.all([loadRun(), loadCodingJob()]);
+    const timer = window.setInterval(() => { void Promise.all([loadRun(), loadCodingJob()]); }, 2500);
     return () => window.clearInterval(timer);
   }, []);
 
@@ -496,7 +496,7 @@ function AgentsSurface({ announce }: { announce: (message: string) => void }) {
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error ?? "Agent run failed");
-      announce(`Agent run ${data.run.id.slice(0, 8)} completed with six persisted LLM calls.`);
+      announce(`Planning run ${data.run.id.slice(0, 8)} prepared a grounded handoff with four persisted LLM calls. CodeBuddy has not run yet.`);
       await loadRun();
     } catch (error) {
       const message = error instanceof Error ? error.message : "The agent runtime could not complete.";
@@ -520,7 +520,7 @@ function AgentsSurface({ announce }: { announce: (message: string) => void }) {
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error ?? "CodeBuddy dispatch failed");
-      announce(`CodeBuddy job ${data.job.id.slice(0, 8)} approved. The local runner can now claim it.`);
+      announce(`CodeBuddy job ${data.job.id.slice(0, 8)} approved. The CodeBuddy plugin will inject it automatically in the next session or prompt.`);
       await loadCodingJob();
     } catch (error) {
       const message = error instanceof Error ? error.message : "The CodeBuddy job could not be queued.";
@@ -536,13 +536,13 @@ function AgentsSurface({ announce }: { announce: (message: string) => void }) {
       <PageHeader
         title="A team with boundaries, not personalities."
         description="Each agent owns a distinct responsibility, receives a visible handoff, and can only use the tools and autonomy you grant."
-        action={<button className="button button-acid" type="button" disabled={running} onClick={startAgents}>{running ? "Agents working…" : "Spawn real agents"}</button>}
+        action={<button className="button button-acid" type="button" disabled={running} onClick={startAgents}>{running ? "Agents working…" : "Prepare handoff"}</button>}
       />
       <section className="runtime-console" aria-labelledby="runtime-title">
         <div className="runtime-command">
-          <div><span>LLM RUNTIME</span><h2 id="runtime-title">A persisted run, not an animation.</h2><p>Planner → evidence and conflict agents in parallel → CodeBuddy handoff → verifier → safeguard proposal.</p></div>
+          <div><span>TWO-PHASE AGENT RUNTIME</span><h2 id="runtime-title">A persisted lifecycle, not an animation.</h2><p>Planner → evidence + conflict in parallel → grounded handoff → human approval → CodeBuddy plugin → result verifier → safeguard proposal.</p></div>
           <label><span>Objective</span><textarea value={objective} onChange={(event) => setObjective(event.target.value)} maxLength={8000} rows={3} /></label>
-          <button className="button button-ink" type="button" disabled={running || !objective.trim()} onClick={startAgents}>{running ? "Running six calls…" : "Run agent team"}</button>
+          <button className="button button-ink" type="button" disabled={running || !objective.trim()} onClick={startAgents}>{running ? "Running four planning calls…" : "Prepare CodeBuddy handoff"}</button>
         </div>
         {runError ? <p className="runtime-error" role="alert">{runError}</p> : null}
         {realRun ? (
@@ -558,24 +558,24 @@ function AgentsSurface({ announce }: { announce: (message: string) => void }) {
               ))}
             </ol>
           </div>
-        ) : <div className="runtime-empty">No LLM-backed run yet. Configure the private LLM environment variables, then spawn the team.</div>}
+        ) : <div className="runtime-empty">No LLM-backed run yet. Configure the private LLM environment variables, then prepare a handoff.</div>}
       </section>
       <section className="codebuddy-execution" aria-labelledby="codebuddy-execution-title">
         <div className="execution-gate">
           <div>
             <span>HUMAN EXECUTION GATE</span>
-            <h2 id="codebuddy-execution-title">Send the verified handoff to your local CodeBuddy.</h2>
-            <p>The Vercel control plane queues only what you approve. Your local runner applies promoted safeguards, executes inside the selected repository, and streams tool evidence back here.</p>
+            <h2 id="codebuddy-execution-title">Approve the grounded handoff for CodeBuddy.</h2>
+            <p>The CodeBuddy plugin automatically injects approved work and promoted safeguards, then sends bounded edit, command, Git, and result evidence back. The website never controls your IDE directly.</p>
           </div>
-          <button className="go-button execution-button" type="button" disabled={!realRun || realRun.status !== "completed" || dispatching || ["queued", "claimed", "running"].includes(codingJob?.status ?? "")} onClick={dispatchToCodeBuddy}>
-            <span>{dispatching ? "…" : "GO"}</span>{dispatching ? "Queuing CodeBuddy…" : "Approve & run in CodeBuddy"}
+          <button className="go-button execution-button" type="button" disabled={!realRun || realRun.status !== "awaiting_approval" || dispatching || ["queued", "claimed", "running"].includes(codingJob?.status ?? "")} onClick={dispatchToCodeBuddy}>
+            <span>{dispatching ? "…" : "GO"}</span>{dispatching ? "Approving handoff…" : "Approve for CodeBuddy"}
           </button>
         </div>
         {codingJob ? (
           <div className="execution-ledger" aria-live="polite">
             <div className="execution-head">
               <div><span>JOB {codingJob.id.slice(0, 8)}</span><strong>{codingJob.status}</strong></div>
-              <small>{codingJob.runnerId ? `Runner ${codingJob.runnerId}` : "Waiting for a local runner"}{codingJob.codebuddySessionId ? ` · Session ${codingJob.codebuddySessionId.slice(0, 8)}` : ""}</small>
+              <small>{codingJob.runnerId ? `Adapter ${codingJob.runnerId}` : "Waiting for the CodeBuddy plugin"}{codingJob.codebuddySessionId ? ` · Session ${codingJob.codebuddySessionId.slice(0, 8)}` : ""}</small>
             </div>
             {codingJob.error ? <p className="runtime-error" role="alert">{codingJob.error}</p> : null}
             <ol className="execution-events">
@@ -585,7 +585,7 @@ function AgentsSurface({ announce }: { announce: (message: string) => void }) {
             </ol>
             {codingJob.resultSummary ? <details className="execution-result"><summary>Inspect CodeBuddy result</summary><p>{codingJob.resultSummary}</p><pre>{JSON.stringify(codingJob.metadataJson, null, 2)}</pre></details> : null}
           </div>
-        ) : <div className="runtime-empty execution-empty">No approved CodeBuddy execution yet. Complete an agent run, inspect its handoff, then approve it above.</div>}
+        ) : <div className="runtime-empty execution-empty">No approved CodeBuddy handoff yet. Prepare the plan, inspect its evidence and handoff, then approve it above.</div>}
       </section>
       <div className="agent-workbench">
         <section className="agent-roster" aria-label="Configured agents">
@@ -601,15 +601,15 @@ function AgentsSurface({ announce }: { announce: (message: string) => void }) {
 
         <section className="handoff-map" aria-labelledby="handoff-title">
           <div className="workbench-heading"><h2 id="handoff-title">Live handoff map</h2><span>Sharing feature</span></div>
-          <div className="handoff-start"><span>TRIGGER</span><strong>Human approves product rule</strong></div>
+          <div className="handoff-start"><span>TRIGGER</span><strong>Meeting signal or builder objective</strong></div>
           <div className="handoff-lanes">
             {agentDefinitions.map((agent, index) => (
               <button type="button" className={`handoff-node ${activeId === agent.id ? "is-active" : ""}`} key={agent.id} onClick={() => setActiveId(agent.id)}>
-                <span aria-hidden="true">{agent.mark}</span><div><strong>{agent.name}</strong><small>{index === 0 ? "Decomposes" : index === 1 ? "Grounds" : index === 2 ? "Implements" : index === 3 ? "Verifies" : "Proposes rule"}</small></div><em>{index < agentDefinitions.length - 1 ? "HAND OFF" : "RETURN"}</em>
+                <span aria-hidden="true">{agent.mark}</span><div><strong>{agent.name}</strong><small>{index === 0 ? "Decomposes" : index === 1 ? "Grounds" : index === 2 ? "Challenges" : index === 3 ? "Drafts" : index === 4 ? "Checks result" : "Proposes rule"}</small></div><em>{index < agentDefinitions.length - 1 ? "HAND OFF" : "RETURN"}</em>
               </button>
             ))}
           </div>
-          <div className="handoff-gate"><span>APPROVAL GATE</span><p>External writes return to a human before Jira, Confluence, or code is changed.</p></div>
+          <div className="handoff-gate"><span>APPROVAL + CODEBUDDY</span><p>After the handoff agent, a human approves. CodeBuddy acts in its normal UI; only its captured result unlocks verification and learning.</p></div>
         </section>
 
         <form className="agent-editor" autoComplete="off" onSubmit={(event) => { event.preventDefault(); announce(`${activeAgent.name} configuration saved locally.`); }}>

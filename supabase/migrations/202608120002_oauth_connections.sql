@@ -23,7 +23,10 @@ create unique index if not exists evidence_sources_user_provider_external_idx
   on public.evidence_sources(user_id, provider, external_id);
 
 alter table public.oauth_connections enable row level security;
+drop policy if exists "users own oauth connections" on public.oauth_connections;
 create policy "users own oauth connections" on public.oauth_connections
   for all using ((select auth.uid()) = user_id) with check ((select auth.uid()) = user_id);
 
 revoke all on table public.oauth_connections from anon;
+grant select, insert, update, delete on table public.oauth_connections to authenticated;
+grant usage, select on all sequences in schema public to authenticated;

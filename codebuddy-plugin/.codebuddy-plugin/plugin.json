@@ -1,0 +1,22 @@
+{
+  "name": "buildtwin",
+  "version": "0.2.0",
+  "description": "Inject approved product memory and safeguards into CodeBuddy, then return coding evidence to BuildTwin.",
+  "author": {
+    "name": "BuildTwin"
+  },
+  "repository": "https://github.com/kaixuan477/BuildTwin",
+  "license": "MIT",
+  "keywords": ["product-memory", "governance", "codebuddy", "vibe-coding"],
+  "defaultEnabled": true,
+  "userConfig": {
+    "api_url": {
+      "description": "BuildTwin deployment URL, for example https://buildtwin.vercel.app",
+      "sensitive": false
+    },
+    "ingest_token": {
+      "description": "Private BuildTwin adapter token",
+      "sensitive": true
+    }
+  }
+}

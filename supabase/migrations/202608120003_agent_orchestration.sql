@@ -31,6 +31,7 @@ create index if not exists agent_runs_orchestration_sequence_idx on public.agent
 
 alter table public.orchestration_runs enable row level security;
 
+drop policy if exists "users own orchestration runs" on public.orchestration_runs;
 create policy "users own orchestration runs"
   on public.orchestration_runs
   for all
@@ -38,3 +39,4 @@ create policy "users own orchestration runs"
   with check ((select auth.uid()) = user_id);
 
 revoke all on table public.orchestration_runs from anon;
+grant select, insert, update, delete on table public.orchestration_runs to authenticated;

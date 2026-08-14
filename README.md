@@ -1,152 +1,110 @@
 # BuildTwin
 
-**Vibe code without losing ownership of your product.**
+**Your AI builds. BuildTwin remembers why.**
 
-BuildTwin is the cross-context memory, meeting, and governed-improvement layer
-around AI coding tools. Coding remains in CodeBuddy, Codex, Claude Code, or the
-developer's tool of choice. This repository contains the authenticated web
-control plane, real enterprise evidence adapters, and a local CodeBuddy runner.
+BuildTwin is the cross-context product memory and governed-improvement layer
+around AI coding tools. It follows decisions across meetings, documents, and
+coding sessions; explains what was built with evidence; detects contradictions;
+and turns approved corrections into safeguards that guide later work.
 
-## What is real in this scaffold
+Coding stays in CodeBuddy, Codex, Claude Code, or the builder's preferred tool.
+The website is an optional control plane for connections, audit history,
+approvals, and explaining the agent lifecycle—not a second IDE.
 
-- Supabase email/password authentication with server-managed sessions
-- user-isolated decisions, evidence, agent runs, policies, audit records, and
-  CodeBuddy events in Supabase Postgres
-- authenticated human approvals and policy promotion
-- bearer-token authentication for background coding-tool hooks
-- executable safeguard verification
-- Google Drive/Docs and Atlassian Jira/Confluence OAuth retrieval
-- a six-call, persisted specialist runtime with inspectable handoffs
-- human-approved CodeBuddy jobs executed in a selected local repository
-- streamed CodeBuddy tool evidence, results, cost metadata, and audit history
-- a Vercel-native Next.js application
+## Implemented vertical slice
 
-Meeting audio capture, arbitrary enterprise adapters, and export to
-Codex/Claude Code remain explicit implementation work.
+- Vercel-native Next.js control plane
+- Supabase email/password authentication, Postgres, and account-scoped RLS
+- Google Drive/Docs and optional Atlassian OAuth retrieval
+- CodeBuddy coding-session memory through an installable plugin
+- persisted planning, evidence, conflict, handoff, verification, and learning
+  agent traces
+- human approval before any handoff becomes available to CodeBuddy
+- bounded CodeBuddy edit, command, Git, result, and audit evidence
+- evidence-grounded notebook Q&A and browser microphone input
+- human promotion of safeguard candidates, injected into later CodeBuddy work
+
+The honest agent lifecycle is:
+
+```text
+planner → evidence + conflict → grounded handoff → human approval
+        → CodeBuddy plugin → captured result → verifier → safeguard candidate
+```
+
+Meeting system-audio capture, arbitrary enterprise adapters, and Codex/Claude
+Code plugins remain explicit product work.
 
 ## Local setup
 
-Requirements: Node.js 22+, npm, a Supabase project.
+Requirements: Node.js 22+, npm, and a Supabase project.
 
-1. Copy the environment template:
+For the full copy-paste sequence covering Supabase SQL, Vercel, Google OAuth,
+CodeBuddy IDE/CLI pairing, and demo rehearsal, use
+[`DEMO_SETUP.md`](DEMO_SETUP.md).
 
-   ```bash
-   cp .env.example .env.local
-   ```
-
-2. In Supabase, open **SQL Editor** and run every file under
-   `supabase/migrations` in filename order. The fourth migration adds the local
-   CodeBuddy job queue and event ledger.
-
-3. Add your Supabase URL, public anon/publishable key, transaction-pooler
-   `DATABASE_URL`, and generated ingestion secret to `.env.local`.
-
-4. Install and run:
+1. Copy `.env.example` to `.env.local` and fill it locally. Never commit or
+   paste its secrets into chat.
+2. In a fresh Supabase project, paste and run [`supabase/setup.sql`](supabase/setup.sql)
+   once. It contains every migration in order.
+3. Install and run:
 
    ```bash
    npm ci
    npm run dev
    ```
 
-5. Create an account at `http://localhost:3000/login`. If Supabase email
-   confirmation is enabled, add `http://localhost:3000/auth/callback` to the
-   project's allowed redirect URLs.
+4. Create an account at `http://localhost:3000/login`. If email confirmation is
+   enabled, allow `http://localhost:3000/auth/callback` in Supabase Auth.
 
 The first authenticated visit creates an isolated synthetic demo workspace for
 that user. No production customer data is fabricated.
 
-## Supabase configuration
+## Supabase notes
 
-Use the **transaction pooler** connection string on Vercel. Direct database
-connections can exhaust Postgres under serverless concurrency. Keep
-`sslmode=require` and never expose `DATABASE_URL` through a `NEXT_PUBLIC_`
-variable.
-
-The checked-in migration:
-
-- creates the six product tables;
-- links every record to `auth.users`;
-- adds account-scoped indexes;
-- enables Row Level Security;
-- installs owner-only policies;
-- removes anonymous table access.
-
-The server also scopes every query by the verified Supabase user ID. This is
-intentional defense in depth because server-side database roles may bypass RLS.
+Use the transaction-pooler connection string on Vercel, keep `sslmode=require`,
+and never expose `DATABASE_URL` through a `NEXT_PUBLIC_` variable. The migrations
+link records to `auth.users`, add account indexes, enable RLS, install owner-only
+policies, and remove anonymous table access. Server queries also scope by the
+verified user ID as defense in depth.
 
 ## Deploy to Vercel
 
-1. Import `kaixuan477/BuildTwin` into Vercel.
-2. Set the root directory to the repository root.
-3. Add all variables from `.env.example` under Project Settings → Environment
-   Variables for Preview and Production.
-4. Deploy. Vercel detects Next.js; `vercel.json` pins `npm ci` and
+1. Import `kaixuan477/BuildTwin` and use the repository root.
+2. Add all relevant variables from `.env.example` to Preview and Production.
+3. Deploy. Vercel detects Next.js; `vercel.json` pins `npm ci` and
    `npm run build`.
-5. In Supabase Auth → URL Configuration, set:
-   - Site URL: your production Vercel URL
-   - Redirect URL: `https://YOUR_DOMAIN/auth/callback`
-   - Add Preview redirect patterns only if preview login is required.
-6. Create your account, copy its UUID from Supabase Authentication → Users,
-   and set it as both `BUILDTWIN_INGEST_USER_ID` and
-   `BUILDTWIN_RUNNER_USER_ID` in Vercel.
+4. In Supabase Auth → URL Configuration, set the production Site URL and add
+   `https://YOUR_DOMAIN/auth/callback`.
+5. Create the demo account and set its Supabase Auth UUID as
+   `BUILDTWIN_INGEST_USER_ID` in Vercel.
 
-Do not deploy until `DATABASE_URL`, the two public Supabase values, and the
-ingestion credentials are configured; the build succeeds without secrets, but
-authenticated runtime requests require them.
+The build succeeds without runtime secrets, but authentication, agents, OAuth,
+and CodeBuddy ingestion require their respective variables.
 
-## CodeBuddy adapter
+## CodeBuddy plugin
 
-The hooks in [`.codebuddy/settings.json`](.codebuddy/settings.json) send
-`UserPromptSubmit`, `PostToolUse`, and `SessionEnd` events to the deployed API.
-The CodeBuddy environment needs:
+[`codebuddy-plugin/`](codebuddy-plugin/) is the everyday integration. Session
+and prompt hooks automatically inject relevant product memory, promoted
+safeguards, and approved handoffs. Edit, command, failure, and Stop hooks return
+bounded evidence. The plugin fails open, so CodeBuddy continues if BuildTwin is
+offline.
+
+For local development:
 
 ```bash
-export BUILDTWIN_API_URL="https://YOUR_DOMAIN"
-export BUILDTWIN_INGEST_TOKEN="THE_SAME_SECRET_CONFIGURED_IN_VERCEL"
+codebuddy --plugin-dir ./codebuddy-plugin
 ```
 
-The hook fails open after three seconds so BuildTwin does not block coding when
-the control plane is unavailable. Rotate the ingestion token in both places if
-it is exposed.
+The plugin works in both CodeBuddy CLI and CodeBuddy IDE. Pair it once in
+`~/.codebuddy/buildtwin.json` with the Vercel deployment URL and the same token
+as `BUILDTWIN_INGEST_TOKEN`. The IDE can install this repository as a local
+marketplace from CodeBuddy Settings → Plugins. Approve a handoff in BuildTwin,
+then use CodeBuddy normally. The next session or prompt pulls it automatically;
+`/buildtwin:sync` is the manual fallback. See
+[`codebuddy-plugin/README.md`](codebuddy-plugin/README.md) for the exact file.
 
-## Local CodeBuddy runner
-
-The website cannot access files on a user's Mac. The runner is the narrow,
-authenticated bridge that claims a human-approved job, invokes the official
-CodeBuddy Agent SDK inside one selected repository, and streams tool evidence
-back to the Vercel control plane.
-
-1. Login to the CodeBuddy CLI once. The runner uses the SDK-bundled CLI but
-   reuses the normal `~/.codebuddy` account:
-
-   ```bash
-   npx codebuddy
-   ```
-
-2. Add the runner variables to `.env.local`, using the same runner token and
-   owner UUID configured in Vercel:
-
-   ```bash
-   BUILDTWIN_API_URL=https://YOUR_DOMAIN
-   BUILDTWIN_RUNNER_TOKEN=YOUR_PRIVATE_RUNNER_SECRET
-   BUILDTWIN_RUNNER_USER_ID=YOUR_SUPABASE_AUTH_USER_UUID
-   BUILDTWIN_PROJECT_PATH=/absolute/path/to/the/demo/repository
-   BUILDTWIN_RUNNER_ID=demo-mac
-   ```
-
-3. Export those values into the shell, or use your preferred environment
-   loader, then start the companion:
-
-   ```bash
-   npm run runner:codebuddy
-   ```
-
-4. In BuildTwin, complete the six-agent planning run, inspect its handoff, and
-   select **Approve & run in CodeBuddy**. The runner claims it within seconds.
-
-The runner confines file operations to `BUILDTWIN_PROJECT_PATH`, blocks known
-destructive or privileged shell commands, injects every promoted safeguard,
-caps turns and budget, and never deploys or pushes code.
+For distribution, the repository includes a CodeBuddy marketplace at
+`.codebuddy-plugin/marketplace.json`.
 
 ## Scripts
 
@@ -155,28 +113,27 @@ caps turns and budget, and never deploys or pushes code.
 - `npm start` — run the production build
 - `npm run lint` — ESLint
 - `npm run typecheck` — TypeScript verification
-- `npm run runner:codebuddy` — start the local CodeBuddy execution companion
 - `npm test` — configuration and authorization tests
 - `npm run db:generate` — generate Drizzle Postgres migrations
 
 ## Architecture
 
 ```text
-Meeting client / enterprise platforms
+Meeting client / Google Workspace / coding-tool hooks
         │ OAuth + signed ingestion
         ▼
 Vercel Next.js control plane
         ├── Supabase Auth session
-        ├── authenticated API routes
+        ├── persisted agent lifecycle
         └── Drizzle → Supabase transaction pooler
                          │
                          ▼
                  Supabase Postgres
-                 user-scoped records + approved jobs
+                 memory + approved handoffs + audit
                          ▲
-                         │ claimed jobs + streamed evidence
-                  Local BuildTwin runner
-                         │ CodeBuddy Agent SDK
+                         │ automatic context + bounded hook evidence
+                   CodeBuddy plugin
+                         │ normal CodeBuddy session
                          ▼
                   Selected local repository
 ```

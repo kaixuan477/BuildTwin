@@ -79,6 +79,13 @@ alter table public.policies enable row level security;
 alter table public.audit_events enable row level security;
 alter table public.codebuddy_events enable row level security;
 
+drop policy if exists "users own evidence" on public.evidence_sources;
+drop policy if exists "users own decisions" on public.decisions;
+drop policy if exists "users own agent runs" on public.agent_runs;
+drop policy if exists "users own policies" on public.policies;
+drop policy if exists "users own audit events" on public.audit_events;
+drop policy if exists "users own coding events" on public.codebuddy_events;
+
 create policy "users own evidence" on public.evidence_sources for all using ((select auth.uid()) = user_id) with check ((select auth.uid()) = user_id);
 create policy "users own decisions" on public.decisions for all using ((select auth.uid()) = user_id) with check ((select auth.uid()) = user_id);
 create policy "users own agent runs" on public.agent_runs for all using ((select auth.uid()) = user_id) with check ((select auth.uid()) = user_id);
@@ -87,3 +94,5 @@ create policy "users own audit events" on public.audit_events for all using ((se
 create policy "users own coding events" on public.codebuddy_events for all using ((select auth.uid()) = user_id) with check ((select auth.uid()) = user_id);
 
 revoke all on table public.evidence_sources, public.decisions, public.agent_runs, public.policies, public.audit_events, public.codebuddy_events from anon;
+grant select, insert, update, delete on table public.evidence_sources, public.decisions, public.agent_runs, public.policies, public.audit_events, public.codebuddy_events to authenticated;
+grant usage, select on all sequences in schema public to authenticated;

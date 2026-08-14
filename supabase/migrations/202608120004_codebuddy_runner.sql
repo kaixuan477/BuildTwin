@@ -1,6 +1,6 @@
--- Human-approved CodeBuddy execution jobs claimed by a trusted local runner.
--- The Vercel app is the control plane; the runner is the only process allowed
--- to touch a user's local repository.
+-- Human-approved CodeBuddy handoffs claimed by the BuildTwin CodeBuddy plugin.
+-- The Vercel app is the control plane; CodeBuddy remains the only application
+-- that touches the user's local repository.
 create table if not exists public.coding_jobs (
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null references auth.users(id) on delete cascade,
@@ -40,6 +40,9 @@ create index if not exists coding_job_events_user_created_idx on public.coding_j
 alter table public.coding_jobs enable row level security;
 alter table public.coding_job_events enable row level security;
 
+drop policy if exists "users own coding jobs" on public.coding_jobs;
+drop policy if exists "users own coding job events" on public.coding_job_events;
+
 create policy "users own coding jobs"
   on public.coding_jobs for all
   using ((select auth.uid()) = user_id)
@@ -51,3 +54,5 @@ create policy "users own coding job events"
   with check ((select auth.uid()) = user_id);
 
 revoke all on table public.coding_jobs, public.coding_job_events from anon;
+grant select, insert, update, delete on table public.coding_jobs, public.coding_job_events to authenticated;
+grant usage, select on all sequences in schema public to authenticated;

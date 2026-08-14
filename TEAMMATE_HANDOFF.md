@@ -2,156 +2,132 @@
 
 Branch: `codex/vercel-supabase-auth`
 
-This branch turns the original UI scaffold into a Vercel-native control plane
-with real authentication, enterprise retrieval, grounded agents, and a local
-CodeBuddy execution bridge. It is designed for the hackathon vertical slice:
+BuildTwin is the self-improving product memory around AI coding tools. It
+remembers decisions across meetings, documents, and coding sessions; explains
+what was built with evidence; detects contradictions; hands approved work to the
+builder's existing coding tool; and turns verified corrections into reusable,
+human-governed safeguards.
 
-> Ask about what was built → retrieve cited product memory → resolve conflicts
-> → approve a grounded handoff → CodeBuddy edits/tests locally → record the
-> result → promote a safeguard → inject it into the next run.
+The website is the optional control plane and judge-facing proof surface—not a
+second IDE. Everyday CodeBuddy use is handled by an installable plugin.
 
-## Implemented and validated
+## Implemented
 
-### Vercel and Supabase foundation
+### Control plane and memory
 
-- Replaced the Cloudflare/vinext/D1 runtime with Next.js 16 for Vercel.
-- Added Supabase SSR email/password authentication and protected routes.
-- Migrated storage to Supabase Postgres through Drizzle.
-- Scoped server queries by authenticated `user_id` and added RLS policies.
-- Added an isolated synthetic workspace on each user's first authenticated visit.
-- Added four additive SQL migrations under `supabase/migrations`.
+- Vercel-native Next.js 16 application.
+- Supabase SSR email/password authentication, Postgres, user scoping, and RLS.
+- Persisted evidence, decisions, orchestration steps, CodeBuddy events, approved
+  handoffs, policies, and audit records.
+- Evidence-grounded notebook Q&A with stored-source citation filtering,
+  conflict reporting, suggested next prompts, and browser microphone input.
 
-### Enterprise evidence connections
+### Connections
 
-- Google OAuth with encrypted access/refresh tokens, PKCE/state protection,
+- Google OAuth with PKCE/state protection, encrypted access/refresh tokens,
   refresh handling, Drive listing, and Google Docs plaintext extraction.
-- Atlassian OAuth covering both Jira and Confluence, accessible-resource
-  discovery, refresh-token rotation, bounded Jira issue and Confluence page
-  retrieval.
-- Manual sync writes deduplicated evidence into the user's notebook.
-- Disconnect revokes Google access where possible and marks imported evidence
-  stale.
+- Atlassian Jira/Confluence OAuth is implemented but optional for the demo.
+- Manual bounded sync writes deduplicated evidence into the user's notebook.
 
-### CodeBuddy memory and execution
+### Honest two-phase agent lifecycle
 
-- `.codebuddy/settings.json` sends signed `UserPromptSubmit`, `PostToolUse`, and
-  `SessionEnd` events to BuildTwin.
-- CodeBuddy event ingestion persists coding-session evidence.
-- Added the official `@tencent-ai/agent-sdk` and verified an authenticated
-  no-tools SDK call against CodeBuddy CLI v2.134.0.
-- Added a local runner at `scripts/codebuddy-runner.mjs`.
-- The website creates only human-approved coding jobs.
-- The runner claims jobs, confines work to one configured repository, injects
-  promoted safeguards, blocks known destructive/network shell operations,
-  invokes CodeBuddy, and streams session/tool/result events back to BuildTwin.
-- Completed runs become evidence for future notebook questions.
+1. Planner creates a bounded plan.
+2. Evidence scout and conflict analyst run in parallel.
+3. Handoff agent creates `codebuddy.handoff.v1` without claiming execution.
+4. The run stops at `awaiting_approval`.
+5. A human approves before the handoff becomes available to CodeBuddy.
+6. CodeBuddy works in its normal UI and the plugin returns bounded evidence.
+7. Result verifier evaluates the approved criteria against captured evidence.
+8. Safeguard curator learns only from the real result and verifier output.
+9. A candidate policy is persisted only when a defensible lesson exists; a
+   human must still promote it.
 
-### Grounded agents and notebook assistant
+Every model step stores role, input/output JSON, model, request ID, status,
+errors, and timestamps. If post-result review fails, the real CodeBuddy result
+remains recorded and the orchestration run becomes `review_failed`.
 
-- Six persisted LLM calls: planner, evidence scout, conflict analyst, CodeBuddy
-  handoff builder, handoff verifier, and safeguard curator.
-- Evidence scout and conflict analyst execute in parallel.
-- Each step persists role, input/output JSON, model, request ID, status, errors,
-  and timestamps.
-- Handoffs use `codebuddy.handoff.v1` and cannot falsely claim code/tests/deploys.
-- Safeguard proposals are persisted as policy candidates.
-- The Overlay page supports typed questions and browser speech recognition,
-  retrieves account-scoped evidence/decisions/jobs/policies, returns a grounded
-  answer, filters citations to real stored sources, identifies conflicts, and
-  drafts a copyable next prompt.
-- Computer audio is explicitly shown as unavailable instead of simulated.
+### CodeBuddy integration—no SDK runner
 
-### UI and verification
+`codebuddy-plugin/` is a real CodeBuddy plugin:
 
-- Added login, live connection state, real sync controls, persisted agent runs,
-  a human CodeBuddy execution gate, and a polling live execution ledger.
-- Added responsive/error/empty/loading states for the new surfaces.
-- Production checks currently pass:
-  - 8 Node tests
-  - ESLint
-  - TypeScript
-  - Next.js production build
-  - Impeccable UI detector
-  - `npm audit --omit=dev`: zero known production vulnerabilities
+- `SessionStart` and `UserPromptSubmit` automatically retrieve relevant memory,
+  promoted safeguards, and newly approved handoffs.
+- edit hooks strip edit contents and return paths only;
+- shell hooks retain bounded commands and result previews;
+- Stop captures the latest assistant summary plus bounded Git status/diff data;
+- `/buildtwin:sync` is a manual fallback when approval occurs after context was
+  already injected;
+- the integration fails open when BuildTwin is unavailable.
 
-## Must be wired before the live demo
+The repository also contains `.codebuddy-plugin/marketplace.json` for later
+marketplace distribution. There is no CodeBuddy Agent SDK dependency and no
+local BuildTwin runner.
 
-1. Create or select the real Supabase project.
-2. Apply all four migrations in filename order.
-3. Configure the Supabase URL, anon key, and transaction-pooler `DATABASE_URL`.
-4. Create the demo account and use its Supabase Auth UUID for the ingestion and
-   runner owner variables.
-5. Configure an OpenAI-compatible LLM using `LLM_API_KEY`, `LLM_BASE_URL`, and
-   `LLM_MODEL`.
-6. Create Google and Atlassian OAuth applications with the exact deployed
-   callback URLs and add their credentials to Vercel.
-7. Generate separate ingestion, runner, and OAuth-encryption secrets.
-8. Deploy the branch to Vercel and update `BUILDTWIN_API_URL`.
-9. Set `BUILDTWIN_PROJECT_PATH` locally to a safe demo repository and run
-   `npm run runner:codebuddy`.
-10. Rehearse one full path with real source documents and an intentionally
-    small, testable CodeBuddy code change.
+## Demo wiring checklist
 
-The complete environment checklist is in `.env.example`; do not send secrets
-through chat or commit `.env.local`.
+1. Apply all SQL migrations in `supabase/migrations` in filename order.
+2. Configure Supabase URL, anon/publishable key, and transaction-pooler
+   `DATABASE_URL`.
+3. Create the demo account and set its Auth UUID as
+   `BUILDTWIN_INGEST_USER_ID`.
+4. Configure the OpenAI-compatible LLM variables. The current provider exposes
+   `glm-5.2` through `https://tbtk.asia/v1`.
+5. Generate separate ingestion and OAuth-encryption secrets.
+6. Deploy to Vercel and update Supabase Auth URLs.
+7. Create a Google OAuth web client, enable Drive/Docs APIs, and configure the
+   exact Vercel callback URL.
+8. Start CodeBuddy with `codebuddy --plugin-dir ./codebuddy-plugin`, then pair
+   both CLI and IDE through `~/.codebuddy/buildtwin.json`. For the IDE, add the
+   repository root as a local marketplace in CodeBuddy Settings → Plugins.
+9. Rehearse a small change: retrieve product memory, approve a handoff, let the
+   CodeBuddy plugin pull it, edit/test in CodeBuddy, inspect the returned result,
+   and promote a narrow safeguard.
 
-## Partially implemented or intentionally scoped
+The complete copy-paste setup sequence is in `DEMO_SETUP.md`; the one-shot SQL
+for a fresh project is `supabase/setup.sql`.
 
-- The six-call verifier currently checks the handoff before execution. The
-  strongest final architecture should run result verification after CodeBuddy
-  completes, then ask the safeguard curator to learn from the real outcome.
-- Promoted safeguards are injected into later CodeBuddy prompts and several
-  runner boundaries are enforced in code, but arbitrary natural-language rules
-  are not yet compiled into executable permission hooks or replay tests.
-- The Safeguards screen's tenant-access replay is a real deterministic test but
-  remains a prepared scenario rather than a general generated replay engine.
-- Agent editor fields and Connection Read/Draft/Act toggles are currently UI
-  state; they are not persisted or enforced by the runtime.
-- Planning agents execute synchronously in a web request rather than through a
-  durable background-worker queue.
+Never commit `.env.local` or send secrets through chat.
+
+## Intentionally partial
+
+- Post-result verification is grounded in captured hooks, Git metadata, and the
+  CodeBuddy summary; it does not independently open the repository or rerun
+  tests on Vercel.
+- Arbitrary natural-language safeguards are injected as governed context, not
+  compiled into general executable permission rules.
+- The Safeguards screen also contains a deterministic prepared replay scenario;
+  a general replay generator is not implemented.
+- Agent editor fields and Read/Draft/Act connection toggles are UI state, not
+  persisted runtime configuration.
+- Planning agents execute synchronously in a request rather than a durable queue.
 - Connector sync is manual and bounded; there are no webhooks, schedules,
-  embeddings, semantic ranking, or document-level permission mirroring yet.
-- The small global companion overlay still contains prepared display content;
-  the full Overlay page is the real microphone/notebook interaction surface.
+  embeddings, permission mirroring, or deletion propagation.
+- Browser speech recognition captures microphone audio only. Arbitrary system
+  audio requires a consent-aware desktop companion.
+- The small global companion overlay still has prepared display content; the
+  full Overlay page is the real notebook interaction surface.
 
-## Features still to implement
+## Best remaining hackathon improvements
 
-### Best hackathon improvements
+1. Rehearse and polish the complete real CodeBuddy plugin loop.
+2. Demonstrate that a promoted safeguard is automatically present on a second
+   CodeBuddy task and changes the outcome.
+3. Replace the remaining prepared global-overlay copy with live notebook state.
+4. Add GitHub commit URLs so results can cite source documents, CodeBuddy
+   activity, and the final commit.
+5. Show plugin paired/offline/last-seen status clearly in the Connections page.
 
-1. Move verification and safeguard generation after the real CodeBuddy result.
-2. Demonstrate a before/after safeguard replay where the second CodeBuddy run
-   is visibly corrected or blocked.
-3. Replace the remaining prepared global-overlay copy with the real notebook
-   response state.
-4. Add GitHub commit/diff evidence so a result can cite source documents,
-   CodeBuddy activity, and the actual commit.
-5. Add runner heartbeat, cancellation, and a clear online/offline indicator.
+## Post-hackathon product work
 
-### Post-hackathon product work
+- Always-on-top meeting overlay with consent-aware system-audio capture.
+- Slack, Teams, Zoom, GitHub, Notion, Linear, Codex, and Claude Code adapters.
+- Semantic/hybrid search, chunking, freshness/version tracking, deletion
+  propagation, and prompt-injection defenses.
+- Organisations, invitations, RBAC, SAML/SCIM, service accounts, billing,
+  retention, audit export, KMS-backed tenant keys, and enterprise operations.
 
-- Package the runner as an installable CLI/desktop companion with pairing,
-  auto-update, secure device credentials, recovery, and worktree isolation.
-- Implement always-on-top desktop overlay and consent-aware system-audio
-  capture. A website alone cannot capture arbitrary Mac audio reliably.
-- Add Slack/Teams/Zoom, GitHub, Notion, Linear, Codex, and Claude Code adapters.
-- Add semantic/hybrid search, document chunking, freshness/version tracking,
-  deletion propagation, and prompt-injection defenses.
-- Add organisations, invitations, RBAC, SAML/SCIM, MFA policies, service
-  accounts, billing, retention, audit export, KMS-backed tenant keys, and the
-  operational/security controls required for enterprise use.
+## Demo positioning
 
-## Recommended demo narrative
-
-Use BuildTwin as the cross-tool product notebook and governed handoff layer,
-not as a replacement for CodeBuddy:
-
-1. Ask a product-history question through the Overlay page.
-2. Show real CodeBuddy and enterprise evidence with a stale/conflicting source.
-3. Approve the generated implementation prompt.
-4. Show the local CodeBuddy runner actually editing and testing the repository.
-5. Inspect the streamed tool evidence and result saved into the notebook.
-6. Promote a narrow safeguard and show it injected into a later run.
-
-Positioning: **CodeBuddy builds the product. BuildTwin remembers why it was
-built that way, explains it with evidence, and makes future AI work respect what
-the team learned.**
+**CodeBuddy builds the product. BuildTwin remembers why it was built that way,
+explains it with evidence, and makes future AI work respect what the team
+learned.**

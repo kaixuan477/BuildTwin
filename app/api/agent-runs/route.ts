@@ -1,7 +1,7 @@
 import { and, asc, desc, eq, inArray } from "drizzle-orm";
 import { getDb } from "../../../db";
 import { agentRuns, orchestrationRuns } from "../../../db/schema";
-import { AgentRuntimeFailedError, executeAgentRuntime } from "../../../lib/agent-runtime";
+import { AgentRuntimeFailedError, executePlanningRuntime } from "../../../lib/agent-runtime";
 import { apiError, requireApiUser } from "../../../lib/auth";
 import { LlmConfigurationError } from "../../../lib/llm";
 
@@ -26,7 +26,7 @@ export async function POST(request: Request) {
       return Response.json({ error: "decisionId must be an integer." }, { status: 400 });
     }
 
-    const run = await executeAgentRuntime({
+    const run = await executePlanningRuntime({
       userId: auth.user.id,
       userLabel: auth.user.email ?? auth.user.id,
       objective,

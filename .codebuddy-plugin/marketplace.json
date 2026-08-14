@@ -1,0 +1,16 @@
+{
+  "name": "buildtwin-tools",
+  "owner": {
+    "name": "BuildTwin"
+  },
+  "description": "Official BuildTwin adapters for AI coding tools",
+  "version": "0.2.0",
+  "plugins": [
+    {
+      "name": "buildtwin",
+      "source": "./codebuddy-plugin",
+      "description": "Automatic product memory, governed handoffs, evidence capture, and safeguard learning for CodeBuddy.",
+      "version": "0.2.0"
+    }
+  ]
+}
